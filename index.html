@@ -1086,8 +1086,12 @@
               <input type="text" id="studentName" class="field-control" placeholder="Ví dụ: Nguyễn Văn An">
             </div>
             <div class="field-group">
-              <label for="studentClass">Lớp / Số báo danh <span style="color:var(--danger)">*</span></label>
-              <input type="text" id="studentClass" class="field-control" placeholder="Ví dụ: 9A1">
+              <label for="studentClass">Chọn lớp <span style="color:var(--danger)">*</span></label>
+              <select id="studentClass" class="field-control">
+                <option value="">-- Chọn lớp --</option>
+                <option value="7B3">7B3</option>
+                <option value="7B4">7B4</option>
+              </select>
             </div>
           </div>
         </section>
@@ -1395,13 +1399,15 @@
           var raw = localStorage.getItem(storageKey);
           if (!raw) return;
           var parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object' && !parsed.submitted) {
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.submitted === true) userState.submitted = true;
             if (typeof parsed.studentName === 'string') userState.studentName = parsed.studentName;
             if (typeof parsed.studentClass === 'string') userState.studentClass = parsed.studentClass;
             if (parsed.p1) userState.p1 = parsed.p1;
             if (parsed.p2) userState.p2 = parsed.p2;
             if (parsed.p3) userState.p3 = parsed.p3;
-            if (typeof parsed.remainingSeconds === 'number' && parsed.remainingSeconds > 0 && parsed.remainingSeconds <= durationSec) {
+            if (typeof parsed.tabSwitches === 'number') userState.tabSwitches = parsed.tabSwitches;
+            if (typeof parsed.remainingSeconds === 'number' && parsed.remainingSeconds >= 0 && parsed.remainingSeconds <= durationSec) {
               userState.remainingSeconds = parsed.remainingSeconds;
             }
           }
@@ -1668,7 +1674,11 @@
             '<div style="background:#fffbeb; border:1px solid #fcd34d; border-radius:10px; padding:10px 12px; margin-bottom:12px;">' +
               '<div style="font-weight:700; color:#92400e; margin-bottom:8px;">📋 Điền nhanh thông tin để lưu bài:</div>' +
               '<input type="text" id="modalNameInput" class="field-control" placeholder="Họ và tên học sinh..." value="' + escapeHtml(nameVal) + '" style="margin-bottom:8px;">' +
-              '<input type="text" id="modalClassInput" class="field-control" placeholder="Lớp (VD: 9A1)..." value="' + escapeHtml(classVal) + '">' +
+              '<select id="modalClassInput" class="field-control">' +
+                '<option value="">-- Chọn lớp (7B3 / 7B4) --</option>' +
+                '<option value="7B3"' + (classVal === '7B3' ? ' selected' : '') + '>7B3</option>' +
+                '<option value="7B4"' + (classVal === '7B4' ? ' selected' : '') + '>7B4</option>' +
+              '</select>' +
             '</div>';
         }
 
@@ -1708,15 +1718,17 @@
         };
       }
 
-      function gradeAndFinish(isAutoTimeout) {
-        if (userState.submitted) return;
+      function gradeAndFinish(isAutoTimeout, isRestored) {
+        if (userState.submitted && !isRestored) return;
         userState.submitted = true;
         if (timerInterval) clearInterval(timerInterval);
         saveState();
 
         if (byId('submitBtn')) byId('submitBtn').style.display = 'none';
         if (byId('mobSubmitBtn')) byId('mobSubmitBtn').style.display = 'none';
-        if (byId('resetBtn')) byId('resetBtn').style.display = 'inline-flex';
+        if (byId('resetBtn')) byId('resetBtn').style.display = 'none';
+        if (byId('studentName')) byId('studentName').disabled = true;
+        if (byId('studentClass')) byId('studentClass').disabled = true;
 
         var p1Pt = (EXAM_DATA.meta && EXAM_DATA.meta.p1_point) || 0.25;
         var p3Pt = (EXAM_DATA.meta && EXAM_DATA.meta.p3_point) || 0.5;
@@ -1869,6 +1881,17 @@
           bindNavDots(drawerContent);
         }
 
+        if (isRestored) {
+          var rBox = byId('gsStatusBox');
+          var rMsg = byId('gsStatusMsg');
+          if (rBox && rMsg) {
+            rBox.className = 'gs-status show gs-ok';
+            rMsg.textContent = '🔒 Bạn đã hoàn thành và nộp bài thi này rồi (chỉ được làm 1 lần).';
+          }
+          updateTimerUI();
+          return;
+        }
+
         /* Send to Google Sheets */
         sendToGoogleSheets({
           studentName: sName,
@@ -1963,7 +1986,7 @@
         var nameInp = byId('studentName');
         var classInp = byId('studentClass');
         if (nameInp) nameInp.addEventListener('input', function() { userState.studentName = this.value; saveState(); });
-        if (classInp) classInp.addEventListener('input', function() { userState.studentClass = this.value; saveState(); });
+        if (classInp) { classInp.addEventListener('change', function() { userState.studentClass = this.value; saveState(); }); classInp.addEventListener('input', function() { userState.studentClass = this.value; saveState(); }); }
 
         /* Bind Part I MCQ options */
         var mcOpts = document.querySelectorAll('.mc-opt[data-qidx]');
@@ -2064,9 +2087,13 @@
           }
         });
 
-        /* Enable interactive view + start timer */
+        /* Enable interactive view + start timer or restore locked submission */
         document.body.classList.add('js');
-        startTimer();
+        if (userState.submitted) {
+          gradeAndFinish(false, true);
+        } else {
+          startTimer();
+        }
 
         /* Attempt async KaTeX upgrade if loaded / loads within a few seconds */
         if (!tryUpgradeKatex()) {
